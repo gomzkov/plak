@@ -19,7 +19,7 @@ Plak turns Claude Code and Codex session logs into a local context profile: reco
 npx @gomzkov/plak
 ```
 
-No config. No API key. No proxy. Plak reads `~/.claude/projects` and `~/.codex/sessions`; it sends nothing anywhere.
+Plak reads `~/.claude/projects` and `~/.codex/sessions` and sends nothing anywhere.
 
 <div align="center">
   <img src="https://raw.githubusercontent.com/gomzkov/plak/main/.github/dashboard.png" alt="Plak local dashboard" width="900">
