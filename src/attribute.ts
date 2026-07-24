@@ -1,6 +1,6 @@
 // Attribute a parsed session's tokens to sources and compute cache-aware cost.
 import { estTokens } from './parse.js';
-import { turnCost, uncachedEquivalent } from './pricing.js';
+import { PRICING_AS_OF, turnCost, uncachedEquivalent } from './pricing.js';
 import type { Attribution, Category, Session } from './types.js';
 
 const CATEGORY_RULES: { id: string; label: string; test: (n: string) => boolean }[] = [
@@ -10,7 +10,9 @@ const CATEGORY_RULES: { id: string; label: string; test: (n: string) => boolean 
   { id: 'edits', label: 'Writes & edits', test: (n) => ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(n) },
   { id: 'subagents', label: 'Subagent results', test: (n) => n === 'Task' || n === 'Agent' },
   { id: 'web', label: 'Web fetch/search', test: (n) => n === 'WebFetch' || n === 'WebSearch' },
-  { id: 'mcp', label: 'MCP tools', test: (n) => n.startsWith('mcp__') },
+  { id: 'images', label: 'Images', test: (n) => n === 'ViewImage' || n === 'ImageGen' },
+  { id: 'orchestration', label: 'Tool orchestration', test: (n) => n === 'Orchestrate' },
+  { id: 'mcp', label: 'MCP & app tools', test: (n) => n.startsWith('mcp__') || n.includes('::') },
 ];
 
 export function categoryOf(name: string): string {
@@ -36,18 +38,25 @@ export function attribute(session: Session): Attribution {
   const usage = { input: 0, cacheRead: 0, cacheCreation5m: 0, cacheCreation1h: 0, output: 0 };
   const cost = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
   let uncached = 0;
+  let pricedCalls = 0;
+  const unpricedModels = new Set<string>();
   for (const t of session.turns) {
     usage.input += t.usage.input;
     usage.cacheRead += t.usage.cacheRead;
     usage.cacheCreation5m += t.usage.cacheCreation5m;
     usage.cacheCreation1h += t.usage.cacheCreation1h;
     usage.output += t.usage.output;
-    const c = turnCost(t.model, t.usage);
+    const c = turnCost(t.model, t.usage, t.ts);
+    if (!c) {
+      unpricedModels.add(t.model || 'unknown');
+      continue;
+    }
+    pricedCalls++;
     cost.input += c.input;
     cost.cacheRead += c.cacheRead;
     cost.cacheWrite += c.cacheWrite;
     cost.output += c.output;
-    uncached += uncachedEquivalent(t.model, t.usage);
+    uncached += uncachedEquivalent(t.model, t.usage, t.ts) ?? 0;
   }
   const total = cost.input + cost.cacheRead + cost.cacheWrite + cost.output;
   const inputCost = total - cost.output;
@@ -64,8 +73,14 @@ export function attribute(session: Session): Attribution {
     categories: Object.values(categories).sort((a, b) => b.tokens - a.tokens),
     usage,
     cost: { ...cost, total },
-    cacheSavings: Math.max(0, uncached - inputCost),
+    cacheDiscount: Math.max(0, uncached - inputCost),
     cacheHitRate: denom > 0 ? usage.cacheRead / denom : 0,
+    pricing: {
+      pricedCalls,
+      totalCalls: session.turns.length,
+      unpricedModels: [...unpricedModels],
+      asOf: PRICING_AS_OF,
+    },
   };
 }
 
@@ -82,8 +97,9 @@ export function mergeAttributions(list: Attribution[]): Attribution {
     categories: [],
     usage: { input: 0, cacheRead: 0, cacheCreation5m: 0, cacheCreation1h: 0, output: 0 },
     cost: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, total: 0 },
-    cacheSavings: 0,
+    cacheDiscount: 0,
     cacheHitRate: 0,
+    pricing: { pricedCalls: 0, totalCalls: 0, unpricedModels: [], asOf: PRICING_AS_OF },
   };
   const cats: Record<string, Category> = {};
   for (const a of list) {
@@ -99,7 +115,10 @@ export function mergeAttributions(list: Attribution[]): Attribution {
     merged.cost.cacheWrite += a.cost.cacheWrite;
     merged.cost.output += a.cost.output;
     merged.cost.total += a.cost.total;
-    merged.cacheSavings += a.cacheSavings;
+    merged.cacheDiscount += a.cacheDiscount;
+    merged.pricing.pricedCalls += a.pricing.pricedCalls;
+    merged.pricing.totalCalls += a.pricing.totalCalls;
+    merged.pricing.unpricedModels.push(...a.pricing.unpricedModels);
     for (const c of a.categories) {
       cats[c.id] ??= { ...c, tokens: 0, calls: 0 };
       cats[c.id].tokens += c.tokens;
@@ -110,5 +129,6 @@ export function mergeAttributions(list: Attribution[]): Attribution {
   const u = merged.usage;
   const denom = u.cacheRead + u.input + u.cacheCreation5m + u.cacheCreation1h;
   merged.cacheHitRate = denom > 0 ? u.cacheRead / denom : 0;
+  merged.pricing.unpricedModels = [...new Set(merged.pricing.unpricedModels)];
   return merged;
 }

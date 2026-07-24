@@ -10,6 +10,7 @@ export interface Turn {
   ts: string | null;
   model: string;
   sidechain: boolean;
+  boundaryBefore?: 'compaction';
   usage: TurnUsage;
 }
 
@@ -19,12 +20,14 @@ export interface ToolCall {
   input: string | null;
   inputChars: number;
   resultChars: number;
+  resultHash: string | null;
   isError: boolean;
   ts: string | null;
   sidechain: boolean;
 }
 
 export interface Session {
+  agent: AgentKind;
   file: string;
   project: string;
   sessionId: string;
@@ -42,6 +45,7 @@ export type AgentKind = 'claude' | 'codex';
 export interface SessionRef {
   file: string;
   project: string;
+  cwd?: string;
   mtime: number;
   size: number;
   agent: AgentKind;
@@ -62,6 +66,13 @@ export interface Cost {
   total: number;
 }
 
+export interface PricingCoverage {
+  pricedCalls: number;
+  totalCalls: number;
+  unpricedModels: string[];
+  asOf: string;
+}
+
 export interface Attribution {
   sessionId: string;
   project: string;
@@ -73,29 +84,33 @@ export interface Attribution {
   categories: Category[];
   usage: TurnUsage;
   cost: Cost;
-  cacheSavings: number;
+  cacheDiscount: number;
   cacheHitRate: number;
+  pricing: PricingCoverage;
 }
 
 export type Severity = 'high' | 'medium' | 'low';
+export type Confidence = 'high' | 'medium' | 'low';
 
 export interface Finding {
   id: string;
   title: string;
   count: number;
   severity: Severity;
+  confidence: Confidence;
+  basis: 'estimated-content' | 'observed-usage';
   tokens: number;
   detail: string;
   items: string[];
 }
 
-export type ToolId = 'rtk' | 'headroom' | 'codegraph' | 'ponytail' | 'caveman';
+export type ToolId = 'rtk' | 'headroom' | 'codegraph';
 
-export interface Prescription {
-  tool: ToolId;
+export interface Recommendation {
+  id: string;
+  action: string;
   reason: string;
-  fix: string;
-  expected: string;
+  tool?: ToolId;
   name?: string;
   url?: string;
 }
@@ -105,11 +120,12 @@ export interface ScanOptions {
   days?: number;
   project?: string;
   session?: string;
+  agent?: AgentKind;
 }
 
 export interface ScanResult {
   attribution: Attribution;
   findings: Finding[];
-  prescriptions: Prescription[];
+  recommendations: Recommendation[];
   sessions: string[];
 }

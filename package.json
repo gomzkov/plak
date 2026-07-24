@@ -1,7 +1,7 @@
 {
   "name": "plak-ai",
-  "version": "0.2.0",
-  "description": "Token profiler for AI coding agents. See where every token went, what it cost, and which tool fixes it.",
+  "version": "0.3.0",
+  "description": "Profile what fills Claude Code and Codex context, estimate API cost, and get concrete next steps.",
   "type": "module",
   "bin": {
     "plak": "bin/plak.js"
@@ -11,31 +11,36 @@
     "dist/src",
     "web",
     "README.md",
+    "CONTRIBUTING.md",
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc",
-    "test": "tsc && node --test dist/test/*.test.js",
-    "prepublishOnly": "npm run build"
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "prepublishOnly": "npm test",
+    "prepack": "npm run build"
   },
   "engines": {
     "node": ">=18"
   },
   "keywords": [
     "claude-code",
+    "codex-cli",
     "tokens",
     "llm",
     "profiler",
     "ai-agents",
     "cost",
-    "cli"
+    "cli",
+    "prompt-caching"
   ],
   "license": "MIT",
   "devDependencies": {
     "@types/node": "^26.1.0",
     "typescript": "^6.0.3"
   },
-  "author": "Evgeni Gomziakov <evg.gomz@gmail.com> (https://gomzkov.medium.com)",
+  "author": "Evgeni Gomziakov (gomzkov)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/gomzkov/plak.git"
@@ -43,5 +48,9 @@
   "homepage": "https://github.com/gomzkov/plak#readme",
   "bugs": {
     "url": "https://github.com/gomzkov/plak/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

@@ -2,11 +2,12 @@
 // screenshots and docs never expose anyone's real logs.
 //
 //   node scripts/make-demo.mjs
-//   PLAK_CLAUDE_DIR=/tmp/plak-demo/projects PLAK_CODEX_DIR=/tmp/plak-demo/codex node bin/plak.js dash
+//   # then run the command it prints
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 
-const root = '/tmp/plak-demo';
+const root = path.resolve(process.env.PLAK_DEMO_DIR ?? path.join(os.tmpdir(), 'plak-demo'));
 const projDir = path.join(root, 'projects', '-home-dev-projects-acme-webapp');
 fs.rmSync(root, { recursive: true, force: true });
 fs.mkdirSync(projDir, { recursive: true });
@@ -71,7 +72,7 @@ for (let i = 0; i < 8; i++) {
   result(id, 1200);
   cache += 3000;
 }
-// cache bust (finding: cache-busts): big skill load resets the prefix
+// sharp cache drop (diagnostic, not automatically waste)
 turn([{ type: 'text', text: 'Loading the deploy runbook into context.' }], usage(4000, 60000, 55000));
 cache = 60000;
 for (let i = 0; i < 10; i++) {

@@ -40,10 +40,6 @@
   .stat b { display: block; font: 600 22px/1.2 var(--mono); margin-top: 2px; }
   .stat span { color: var(--muted); font-size: 12.5px; }
   .stat .sub { color: var(--muted); font-size: 12px; font-family: var(--mono); }
-  .verdict { display: inline-block; font: 600 10.5px/1 -apple-system, sans-serif; padding: 3px 8px; border-radius: 99px; margin-left: 8px; vertical-align: 3px; }
-  .verdict.good { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
-  .verdict.warn { color: var(--medium); background: color-mix(in srgb, var(--medium) 14%, transparent); }
-  .verdict.bad { color: var(--high); background: color-mix(in srgb, var(--high) 14%, transparent); }
   h2 { font-size: 13px; text-transform: none; color: var(--muted); font-weight: 600; margin: 36px 0 14px; }
   .hint { color: var(--muted); font-size: 12.5px; font-weight: 400; margin: -10px 0 14px; }
   .tip { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 6px; border-radius: 50%; border: 1px solid var(--line); color: var(--muted); font: 600 10px/1 sans-serif; cursor: help; position: relative; vertical-align: 1px; }
@@ -81,6 +77,23 @@
   .empty { color: var(--ok); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; font-size: 14px; }
   footer { margin-top: 44px; color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 16px; }
   .loading { color: var(--muted); padding: 60px 0; text-align: center; }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (max-width: 680px) {
+    .wrap { padding: 24px 16px 56px; }
+    .scope { width: 100%; margin: 8px 0 0; }
+    .scope button { flex: 1; }
+    .stats { grid-template-columns: 1fr 1fr; }
+    .stat:first-child, .stat:last-child { border-radius: 0; }
+    .cat { grid-template-columns: 125px 1fr 68px; gap: 8px; }
+    .finding h3 { flex-wrap: wrap; }
+    .finding h3 .tok { width: 100%; margin-left: 0; }
+  }
+  @media (max-width: 480px) {
+    header { align-items: center; }
+    .meta { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .stats { grid-template-columns: 1fr; }
+    .cat { grid-template-columns: 110px 1fr 62px; }
+  }
 </style>
 </head>
 <body>
@@ -89,14 +102,14 @@
     <h1>🪶 plak</h1>
     <div class="meta" id="meta"></div>
     <div class="scope">
-      <button data-scope="latest" class="active">Latest session</button>
-      <button data-scope="all">All sessions</button>
+      <button type="button" data-scope="latest" class="active" aria-pressed="true">Latest session</button>
+      <button type="button" data-scope="all" aria-pressed="false">All sessions</button>
     </div>
   </header>
   <div id="app" class="loading">Reading session logs…</div>
   <footer>
-    Costs use cache-aware pricing (cache read 0.1x, write 1.25x/2x). Category tokens are estimated
-    from content sizes (chars/4). Savings figures in prescriptions are each tool's own benchmarks.
+    API-equivalent cost uses standard list prices. Content estimates use roughly four characters per token.
+    Everything stays on this machine.
   </footer>
 </div>
 <script>
@@ -106,47 +119,54 @@ const fmtUsd = (n) => '$' + n.toFixed(n >= 10 ? 2 : 4);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let scope = new URLSearchParams(location.search).get('scope') === 'all' ? 'all' : 'latest';
 document.querySelectorAll('.scope button').forEach((b) => b.classList.toggle('active', b.dataset.scope === scope));
+document.querySelectorAll('.scope button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scope === scope)));
 
 async function load() {
   $('#app').className = 'loading';
   $('#app').textContent = 'Reading session logs…';
-  const r = await fetch('/api/report?scope=' + scope);
-  const data = await r.json();
-  if (!data) { $('#app').textContent = 'No sessions found in ~/.claude/projects.'; return; }
-  render(data);
+  try {
+    const r = await fetch('/api/report?scope=' + scope);
+    if (!r.ok) throw new Error();
+    const data = await r.json();
+    if (!data) { $('#app').textContent = 'No Claude Code or Codex sessions found.'; return; }
+    render(data);
+  } catch {
+    $('#app').textContent = 'Could not read session logs. Check the terminal for details.';
+  }
 }
 
-function render({ attribution: a, findings, prescriptions, installed }) {
+function render({ attribution: a, findings, recommendations, installed }) {
   $('#meta').textContent = `${a.sessionId} · ${a.project} · ${a.models.join(', ')}`;
   const u = a.usage;
   const catTotal = a.categories.reduce((n, c) => n + c.tokens, 0) || 1;
 
   const hit = Math.round(a.cacheHitRate * 100);
-  const hitVerdict = hit >= 90 ? ['good', 'healthy'] : hit >= 70 ? ['warn', 'could be better'] : ['bad', 'leaking money'];
+  const complete = a.pricing.pricedCalls === a.pricing.totalCalls;
+  const cost = a.pricing.pricedCalls ? (complete ? '' : '≥') + fmtUsd(a.cost.total) : 'Unavailable';
+  const coverage = complete ? `${a.apiCalls} API · ${a.toolCalls} tool calls` : `${a.pricing.pricedCalls}/${a.pricing.totalCalls} calls priced`;
 
   const stats = [
-    ['Cost', fmtUsd(a.cost.total), `${a.apiCalls} API · ${a.toolCalls} tool calls`,
-      'What this scope actually cost, with cache-aware math. For Codex plan users it is the API-equivalent estimate.', ''],
-    ['Cache hit rate', hit + '%', `read ${fmtTok(u.cacheRead)} · write ${fmtTok(u.cacheCreation5m + u.cacheCreation1h)}`,
-      'Your agent re-sends the whole conversation on every message. Cached tokens re-bill at 10% of the normal price. 90%+ is healthy; below 70%, something keeps breaking the cache.',
-      `<span class="verdict ${hitVerdict[0]}">${hitVerdict[1]}</span>`],
-    ['Caching saved', fmtUsd(a.cacheSavings), 'vs. uncached input',
-      'What the same sessions would have cost extra with zero caching. You get this automatically; it shows what is at stake when a cache bust happens.', ''],
-    ['Uncached input', fmtTok(u.input), 'full-price tokens',
-      'The only tokens billed at full price: content the model saw for the first time (fresh file reads, new tool output, your messages).', ''],
+    ['API equivalent', cost, coverage,
+      `Standard API list-price equivalent, verified ${a.pricing.asOf}. Subscription plans may not charge per token.`],
+    ['Cache reuse', hit + '%', `read ${fmtTok(u.cacheRead)} · write ${fmtTok(u.cacheCreation5m + u.cacheCreation1h)}`,
+      'Share of recorded input served from the prompt cache. There is no universal good threshold; compare similar workflows.'],
+    ['Cache discount', fmtUsd(a.cacheDiscount), 'vs. uncached list price',
+      'Difference between this scope and the same known-model input priced without cache reuse.'],
+    ['Fresh input', fmtTok(u.input), 'recorded uncached tokens',
+      'Input that was not served from cache. This does not identify which exact content produced each billed token.'],
     ['Output', fmtTok(u.output), fmtUsd(a.cost.output),
-      'What the model wrote back. Higher per-token price, but usually the smallest slice of the bill.', ''],
+      'Recorded output usage, including reasoning where the provider includes it in output tokens.'],
   ];
 
   const tip = (text) => `<span class="tip" tabindex="0">?<span class="bubble">${text}</span></span>`;
 
   $('#app').className = '';
   $('#app').innerHTML = `
-    <div class="stats">${stats.map(([k, v, s, t, extra]) =>
-      `<div class="stat"><span>${k}${tip(t)}</span><b>${v}${extra}</b><div class="sub">${s}</div></div>`).join('')}
+    <div class="stats">${stats.map(([k, v, s, t]) =>
+      `<div class="stat"><span>${k}${tip(t)}</span><b>${v}</b><div class="sub">${s}</div></div>`).join('')}
     </div>
 
-    <h2>Where context tokens came from ${tip('Estimated from content sizes (~4 characters per token). Shows what filled the context window, not what you were billed.')}</h2>
+    <h2>Recorded content ${tip('Roughly estimated from serialized content sizes. This shows relative contributors, not billed-token attribution.')}</h2>
     <div>${a.categories.filter((c) => c.tokens).map((c) => `
       <div class="cat">
         <div><div class="label">${esc(c.label)}</div>${c.calls ? `<div class="calls">${c.calls} calls</div>` : ''}</div>
@@ -155,35 +175,37 @@ function render({ attribution: a, findings, prescriptions, installed }) {
       </div>`).join('')}
     </div>
 
-    <h2>Waste findings</h2>
-    <p class="hint">Context you paid for without needing to. Fix red first: those cost real money on every message.</p>
+    <h2>Signals</h2>
+    <p class="hint">Patterns worth reviewing. They are not automatically waste.</p>
     ${findings.length ? findings.map((f) => `
       <div class="finding">
-        <h3>${esc(f.title)} <span class="sev ${f.severity}">${f.severity}</span><span class="tok">~${fmtTok(f.tokens)} tok</span></h3>
+        <h3>${esc(f.title)} <span class="sev ${f.severity}">${f.severity}</span><span class="tok">${f.basis === 'observed-usage' ? '' : '~'}${fmtTok(f.tokens)} tok · ${esc(f.confidence)} confidence</span></h3>
         <p>${esc(f.detail)}</p>
         <ul>${f.items.slice(0, 5).map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
       </div>`).join('')
-    : '<div class="empty">No waste patterns detected in this scope.</div>'}
+    : '<div class="empty">No repeated-output or retry signals found.</div>'}
 
-    <h2>Prescriptions</h2>
-    <p class="hint">Matched to your waste profile. Savings figures are each tool's own benchmarks; rerun plak after installing to measure yours.</p>
-    ${prescriptions.length ? prescriptions.map((p) => `
+    <h2>Next</h2>
+    <p class="hint">Up to three actions, ordered by the strongest signal in this scope.</p>
+    ${recommendations.length ? recommendations.map((item, index) => `
       <div class="rx">
-        <h3>${esc(p.name)}
-          <span class="state ${installed[p.tool] ? 'on' : ''}">${installed[p.tool] ? '✓ installed' : `<a href="${esc(p.url)}" target="_blank" rel="noreferrer">install</a>`}</span>
+        <h3>${index + 1}. ${esc(item.action)}
+          ${item.tool ? `<span class="state ${installed[item.tool] ? 'on' : ''}">${installed[item.tool] ? `✓ ${esc(item.name)} installed` : `<a href="${esc(item.url)}" target="_blank" rel="noreferrer">${esc(item.name)}</a>`}</span>` : ''}
         </h3>
-        <p>${esc(p.reason)}</p>
-        <p>${esc(p.fix)} Reported: ${esc(p.expected)}.</p>
+        <p>${esc(item.reason)}</p>
       </div>`).join('')
-    : '<div class="empty">Nothing to prescribe. Your context diet looks lean.</div>'}
+    : '<div class="empty">No targeted change suggested for this scope.</div>'}
   `;
 }
 
 document.querySelectorAll('.scope button').forEach((b) =>
   b.addEventListener('click', () => {
     document.querySelectorAll('.scope button').forEach((x) => x.classList.remove('active'));
+    document.querySelectorAll('.scope button').forEach((x) => x.setAttribute('aria-pressed', 'false'));
     b.classList.add('active');
+    b.setAttribute('aria-pressed', 'true');
     scope = b.dataset.scope;
+    history.replaceState(null, '', scope === 'all' ? '?scope=all' : location.pathname);
     load();
   }));
 load();
