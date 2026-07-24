@@ -1,35 +1,20 @@
-// v0.2 control plane: detect which token-saving tools are installed and
-// cross-reference with the latest scan's prescriptions.
-import { execFileSync } from 'node:child_process';
+// Detect optional helper tools and cross-reference the latest scan.
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
-import { TOOLS } from './prescribe.js';
-import type { Prescription, ToolId } from './types.js';
+import { TOOLS } from './recommend.js';
+import type { Recommendation, ToolId } from './types.js';
 
 function hasBin(bin: string): boolean {
-  try {
-    execFileSync('command', ['-v', bin], { shell: '/bin/sh', stdio: 'pipe' });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// Claude Code plugins (caveman/ponytail) live under ~/.claude/plugins; skills
-// dirs are the fallback layouts.
-function hasPlugin(name: string): boolean {
-  const home = os.homedir();
-  const candidates = [
-    path.join(home, '.claude', 'plugins', 'cache'),
-    path.join(home, '.claude', 'plugins', 'data'),
-    path.join(home, '.claude', 'skills'),
-    path.join(home, '.agents', 'skills'),
-  ];
-  for (const dir of candidates) {
-    try {
-      if (fs.readdirSync(dir).some((e) => e.toLowerCase().includes(name))) return true;
-    } catch {}
+  const extensions = process.platform === 'win32'
+    ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';')
+    : [''];
+  for (const directory of (process.env.PATH ?? '').split(path.delimiter)) {
+    for (const extension of extensions) {
+      try {
+        fs.accessSync(path.join(directory, `${bin}${extension}`), fs.constants.X_OK);
+        return true;
+      } catch {}
+    }
   }
   return false;
 }
@@ -37,22 +22,22 @@ function hasPlugin(name: string): boolean {
 export function detectInstalled(): Record<ToolId, boolean> {
   const installed = {} as Record<ToolId, boolean>;
   for (const [id, t] of Object.entries(TOOLS)) {
-    installed[id as ToolId] = t.check.type === 'bin' ? hasBin(t.check.bin) : hasPlugin(t.check.plugin);
+    installed[id as ToolId] = hasBin(t.bin);
   }
   return installed;
 }
 
-export function renderDoctor(installed: Record<ToolId, boolean>, prescriptions: Prescription[] = []): string {
-  const out = ['🪶 plak doctor: token-saving stack', ''];
-  const prescribed = new Set(prescriptions.map((p) => p.tool));
+export function renderDoctor(installed: Record<ToolId, boolean>, recommendations: Recommendation[] = []): string {
+  const out = ['🪶 plak doctor', ''];
+  const recommended = new Set(recommendations.map((item) => item.tool).filter(Boolean));
   for (const [id, t] of Object.entries(TOOLS)) {
     const state = installed[id as ToolId] ? '✓ installed' : '· not found';
-    const hint = !installed[id as ToolId] && prescribed.has(id as ToolId) ? '  ← prescribed by your latest scan' : '';
+    const hint = !installed[id as ToolId] && recommended.has(id as ToolId) ? '  ← relevant to your latest scan' : '';
     out.push(`  ${state.padEnd(12)} ${t.name.padEnd(10)} ${t.url}${hint}`);
   }
   out.push('');
-  out.push(prescribed.size
-    ? 'Run `plak` after installing a prescribed tool to measure the real before/after delta.'
-    : 'Run `plak` to scan a session and get prescriptions.');
+  out.push(recommended.size
+    ? 'Run plak again after changing your setup and compare the same workflow.'
+    : 'Run plak to profile a session and get targeted next steps.');
   return out.join('\n');
 }

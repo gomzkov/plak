@@ -1,4 +1,5 @@
-// Waste detectors. Token figures are estimates (chars/4): direction, not billing.
+// Optimization signals. Content-token figures are rough chars/4 estimates,
+// while cache figures come from recorded API usage.
 import { estTokens } from './parse.js';
 import { categoryOf } from './attribute.js';
 import type { Finding, Session, ToolCall } from './types.js';
@@ -18,6 +19,8 @@ export function detect(session: Session): Finding[] {
       title: 'Oversized tool results',
       count: fat.length,
       severity: 'high',
+      confidence: 'high',
+      basis: 'estimated-content',
       tokens: fat.reduce((n, c) => n + estTokens(c.resultChars), 0),
       detail: DETAIL['fat-results'](fat.length),
       items: fat.map((c) => `${c.name}(${trim(c.input)}) → ~${fmt(estTokens(c.resultChars))} tok`),
@@ -27,8 +30,9 @@ export function detect(session: Session): Finding[] {
   // 2. Repeat file reads
   const reads: Record<string, ToolCall[]> = {};
   for (const c of calls) {
-    if (c.name !== 'Read' || !c.input) continue;
-    (reads[c.input] ??= []).push(c);
+    if (c.name !== 'Read' || !c.input || !c.resultHash) continue;
+    const key = `${c.input}\0${c.resultHash}`;
+    (reads[key] ??= []).push(c);
   }
   const repeats = Object.entries(reads).filter(([, v]) => v.length > 1);
   if (repeats.length) {
@@ -39,12 +43,14 @@ export function detect(session: Session): Finding[] {
       title: 'Repeat file reads',
       count: repeats.length,
       severity: wasted > 5000 ? 'high' : 'medium',
+      confidence: 'high',
+      basis: 'estimated-content',
       tokens: wasted,
       detail: DETAIL['re-reads'](repeats.length),
       items: repeats
         .sort((a, b) => b[1].length - a[1].length)
         .slice(0, 10)
-        .map(([f, v]) => `${trim(f)} read ${v.length}x`),
+        .map(([key, v]) => `${trim(key.split('\0')[0])} returned the same content ${v.length}x`),
     });
   }
 
@@ -66,6 +72,8 @@ export function detect(session: Session): Finding[] {
       title: 'Grep/search loops',
       count: loops.length,
       severity: 'medium',
+      confidence: 'medium',
+      basis: 'estimated-content',
       tokens: loops.flat().reduce((n, c) => n + estTokens(c.resultChars), 0),
       detail: DETAIL['search-loops'](loops.length),
       items: loops.slice(0, 5).map((l) => `${l.length} consecutive searches (${l.slice(0, 3).map((c) => trim(c.input, 30)).join('; ')}…)`),
@@ -85,30 +93,40 @@ export function detect(session: Session): Finding[] {
       title: 'Repeated identical commands',
       count: reruns.length,
       severity: 'medium',
+      confidence: 'high',
+      basis: 'estimated-content',
       tokens: reruns.reduce((n, [, v]) => n + v.slice(1).reduce((m, c) => m + estTokens(c.resultChars), 0), 0),
       detail: DETAIL['rerun-chains'](reruns.length),
       items: reruns.slice(0, 5).map(([cmd, v]) => `${v.length}x ${trim(cmd, 60)}`),
     });
   }
 
-  // 5. Cache busts: cache_read collapses between consecutive main-thread turns
+  // 5. Cache drops: cache_read collapses between consecutive main-thread turns
+  // on the same model. This is a diagnostic, not proof of avoidable spend.
   const main = session.turns.filter((t) => !t.sidechain);
   const busts: { ts: string | null; lost: number }[] = [];
   for (let i = 1; i < main.length; i++) {
     const prev = main[i - 1].usage, cur = main[i].usage;
-    if (prev.cacheRead > 10000 && cur.cacheRead < prev.cacheRead * 0.5) {
+    if (
+      main[i - 1].model === main[i].model
+      && !main[i].boundaryBefore
+      && prev.cacheRead > 10000
+      && cur.cacheRead < prev.cacheRead * 0.5
+    ) {
       busts.push({ ts: main[i].ts, lost: prev.cacheRead - cur.cacheRead });
     }
   }
   if (busts.length) {
     findings.push({
-      id: 'cache-busts',
-      title: 'Prompt cache busts',
+      id: 'cache-drops',
+      title: 'Prompt cache reuse dropped',
       count: busts.length,
-      severity: 'high',
+      severity: 'medium',
+      confidence: 'low',
+      basis: 'observed-usage',
       tokens: busts.reduce((n, b) => n + b.lost, 0),
-      detail: DETAIL['cache-busts'](busts.length),
-      items: busts.slice(0, 5).map((b) => `~${fmt(b.lost)} cached tok lost at ${(b.ts ?? '').slice(11, 19)}`),
+      detail: DETAIL['cache-drops'](busts.length),
+      items: busts.slice(0, 5).map((b) => `~${fmt(b.lost)} fewer cached tokens reused at ${(b.ts ?? '').slice(11, 19)}`),
     });
   }
 
@@ -120,6 +138,8 @@ export function detect(session: Session): Finding[] {
       title: 'Failed tool calls',
       count: errs.length,
       severity: 'low',
+      confidence: 'high',
+      basis: 'estimated-content',
       tokens: errs.reduce((n, c) => n + estTokens(c.resultChars), 0),
       detail: DETAIL['tool-errors'](errs.length),
       items: errs.slice(0, 5).map((c) => `${c.name}(${trim(c.input, 40)})`),
@@ -137,12 +157,12 @@ const trim = (s: string | null, n = 50): string => {
 const fmt = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
 const DETAIL: Record<string, (n: number) => string> = {
-  'fat-results': (n) => `${n} tool result(s) over 2k tokens each landed in context.`,
-  're-reads': (n) => `${n} file(s) read more than once; re-reads add the file to context again.`,
-  'search-loops': (n) => `${n} run(s) of 4+ consecutive search calls: the agent is hunting for code instead of asking an index.`,
-  'rerun-chains': (n) => `${n} command(s) run 3+ times: often a retry loop.`,
-  'cache-busts': (n) => `${n} turn(s) where cache reads collapsed: the prefix changed and previously cached tokens were re-billed at full/write price.`,
-  'tool-errors': (n) => `${n} tool call(s) errored: each failure costs its output plus the retry.`,
+  'fat-results': (n) => `${n} tool result(s) over roughly 2k tokens entered the conversation.`,
+  're-reads': (n) => `${n} file range(s) returned identical content more than once.`,
+  'search-loops': (n) => `${n} run(s) of 4+ consecutive search calls may be replaceable with narrower or indexed navigation.`,
+  'rerun-chains': (n) => `${n} identical command(s) ran 3+ times.`,
+  'cache-drops': (n) => `${n} turn(s) reused less than half the prior cached input. Task boundaries and compaction can make this normal.`,
+  'tool-errors': (n) => `${n} tool call(s) failed and may have caused retry overhead.`,
 };
 
 export function mergeFindings(lists: Finding[][]): Finding[] {

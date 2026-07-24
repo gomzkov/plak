@@ -12,23 +12,41 @@ const webDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..
 
 export function serveDashboard({ port = 4141, scope = {} }: { port?: number; scope?: ScanOptions } = {}): http.Server {
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url ?? '/', 'http://localhost');
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     if (url.pathname === '/api/report') {
-      const q = url.searchParams;
-      const opts: ScanOptions = {
-        ...scope,
-        all: q.get('scope') !== 'latest',
-        days: q.get('days') ? Number(q.get('days')) : undefined,
-      };
-      if (q.get('scope') === 'latest') opts.all = false;
-      const result = scan(opts);
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(result ? { ...result, installed: detectInstalled() } : null));
+      try {
+        const q = url.searchParams;
+        const opts: ScanOptions = {
+          ...scope,
+          all: q.get('scope') !== 'latest',
+          days: q.get('days') ? Number(q.get('days')) : undefined,
+        };
+        if (q.get('scope') === 'latest') opts.all = false;
+        const result = scan(opts);
+        res.writeHead(200, {
+          'content-type': 'application/json',
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+        });
+        res.end(JSON.stringify(result ? { ...result, installed: detectInstalled() } : null));
+      } catch {
+        res.writeHead(500, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        res.end(JSON.stringify({ error: 'Could not read session logs.' }));
+      }
       return;
     }
-    // ponytail: one page, no router
+    if (url.pathname !== '/') {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('Not found');
+      return;
+    }
     const file = path.join(webDir, 'index.html');
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+    });
     res.end(fs.readFileSync(file));
   });
   server.listen(port, '127.0.0.1', () => {
