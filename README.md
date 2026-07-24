@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="https://raw.githubusercontent.com/gomzkov/plak/main/assets/feather.png" alt="Plak" width="128" height="128">
+  <img src="assets/feather.png" alt="Plak" width="128" height="128">
 
   <h1>plak</h1>
 
