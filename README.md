@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="https://raw.githubusercontent.com/gomzkov/plak/main/assets/feather.png" alt="Plak" width="128" height="128">
+  <img src="assets/feather.png" alt="Plak" width="128" height="128">
 
   <h1>plak</h1>
 
@@ -7,8 +7,8 @@
 
   <p>
     <a href="https://github.com/gomzkov/plak/actions/workflows/ci.yml"><img src="https://github.com/gomzkov/plak/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-    <a href="https://www.npmjs.com/package/plak-ai"><img src="https://img.shields.io/npm/v/plak-ai.svg" alt="npm version"></a>
-    <a href="https://www.npmjs.com/package/plak-ai"><img src="https://img.shields.io/npm/dm/plak-ai.svg" alt="npm downloads"></a>
+    <a href="https://www.npmjs.com/package/@gomzkov/plak"><img src="https://img.shields.io/npm/v/@gomzkov/plak.svg" alt="npm version"></a>
+    <a href="https://www.npmjs.com/package/@gomzkov/plak"><img src="https://img.shields.io/npm/dm/@gomzkov/plak.svg" alt="npm downloads"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
   </p>
 </div>
@@ -16,7 +16,7 @@
 Plak turns Claude Code and Codex session logs into a local context profile: recorded API usage, API-equivalent cost, rough content contributors, patterns worth reviewing, and up to three concrete next steps.
 
 ```bash
-npx plak-ai
+npx @gomzkov/plak
 ```
 
 No config. No API key. No proxy. Plak reads `~/.claude/projects` and `~/.codex/sessions`; it sends nothing anywhere.
@@ -60,7 +60,7 @@ plak dash                   dashboard at 127.0.0.1:4141
 plak doctor                 relevant helper tools
 ```
 
-Run `npx plak-ai --help` for the full command reference.
+Run `npx @gomzkov/plak --help` for the full command reference.
 
 ## Supported agents
 

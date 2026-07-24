@@ -2,6 +2,7 @@
 
 ## 0.3.0 · 2026-07-24
 
+- Publish under the `@gomzkov/plak` package
 - Separate provider-reported usage, API-equivalent cost, and rough content estimates
 - Use model-specific Anthropic and OpenAI pricing; leave unknown models unpriced
 - Fix Claude cache-write double counting and Codex assistant-output duplication
